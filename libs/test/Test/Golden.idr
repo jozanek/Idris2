@@ -221,6 +221,25 @@ normalize str =
 Result : Type
 Result = Either String String
 
+||| Run a shell command and wait for it to finish, ignoring its exit code.
+|||
+||| Test threads call this at the same time, so it must not hold a
+||| process-wide lock while it waits. On macOS `system` does (from spawning the
+||| shell until it exits), which made the tests run one at a time, while
+||| `pclose` waits without the lock. On Windows it is the other way round:
+||| `_pclose` waits while holding the lock that `_popen` takes.
+runCommand : String -> IO (Either FileError ())
+runCommand cmd =
+  if isWindows
+    then do ignore $ system cmd
+            pure (Right ())
+    else do
+      -- The command redirects its output, so nothing is read from the pipe.
+      Right f <- popen cmd Read
+        | Left err => pure (Left err)
+      ignore $ pclose f
+      pure (Right ())
+
 ||| Run the specified Golden test with the supplied options.
 ||| See the module documentation for more information.
 ||| @testPath the directory that contains the test.
@@ -230,8 +249,10 @@ runTest opts testPath = do
   start <- clockTime UTC
   let cg = maybe "" (" --cg " ++) (codegen opts)
   let exe = "\"" ++ exeUnderTest opts ++ cg ++ "\""
-  ignore $ system $ "cd " ++ escapeArg testPath ++ " && " ++
-    "sh ./run " ++ exe ++ " | tr -d '\\r' > output"
+  Right () <- runCommand $ "cd " ++ escapeArg testPath ++ " && " ++
+                "sh ./run " ++ exe ++ " | tr -d '\\r' > output"
+    | Left err => do putStrLn $ testPath ++ ": " ++ show err
+                     pure (Left testPath)
   end <- clockTime UTC
 
   Right out <- readFile $ testPath ++ "/output"

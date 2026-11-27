@@ -171,3 +171,9 @@ should target this file (`CHANGELOG_NEXT`).
   no longer stop other threads while they wait. They were plain C calls, and a
   thread blocked in one made every other thread wait at its next garbage
   collection until the call returned.
+
+#### Test
+
+* `runTest` starts each test with `popen` instead of `system`, except on
+  Windows. On macOS `system` holds a process-wide lock until the command exits,
+  so `--threads N` ran only one test at a time.
